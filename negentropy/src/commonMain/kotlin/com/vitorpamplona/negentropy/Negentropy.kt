@@ -162,7 +162,7 @@ class Negentropy(
     ) {
         builder.addFingerprint(
             Mode.Fingerprint(
-                Bound(Long.MAX_VALUE),
+                Bound(Bound.INFINITY),
                 storage.fingerprint(emittedIndex, storage.size()),
             ),
         )
@@ -216,7 +216,7 @@ class Negentropy(
     private fun prepareBounds(
         lowerIndex: Int = 0,
         upperIndex: Int = storage.size(),
-        finalUpperBound: Bound = Bound(Long.MAX_VALUE),
+        finalUpperBound: Bound = Bound(Bound.INFINITY),
     ): List<Mode> {
         val numElems = upperIndex - lowerIndex
 

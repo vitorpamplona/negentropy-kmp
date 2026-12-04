@@ -28,6 +28,6 @@ class StorageUnit(
         if (timestamp == other.timestamp) {
             id.compareTo(other.id)
         } else {
-            timestamp.compareTo(other.timestamp)
+            compareTimestamps(timestamp, other.timestamp)
         }
 }

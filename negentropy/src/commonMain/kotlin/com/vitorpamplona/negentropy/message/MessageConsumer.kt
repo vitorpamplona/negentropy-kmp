@@ -24,6 +24,7 @@ import com.vitorpamplona.negentropy.fingerprint.Fingerprint
 import com.vitorpamplona.negentropy.storage.Bound
 import com.vitorpamplona.negentropy.storage.HashedByteArray
 import com.vitorpamplona.negentropy.storage.Id
+import com.vitorpamplona.negentropy.storage.compareTimestamps
 
 class MessageConsumer(
     buffer: ByteArray,
@@ -39,7 +40,6 @@ class MessageConsumer(
 
     companion object {
         private const val MAX_VARINT_BYTES = 10
-        private const val MAX_VARINT_BEFORE_SHIFT = Long.MAX_VALUE ushr 7
     }
 
     // faster to copy the function here.
@@ -52,7 +52,8 @@ class MessageConsumer(
             require(currByte >= 0) { "Unexpected EOF while decoding varint" }
             bytesRead++
             require(bytesRead <= MAX_VARINT_BYTES) { "Varint too long" }
-            require(res <= MAX_VARINT_BEFORE_SHIFT) { "Varint overflow" }
+            // values are unsigned 64-bit, as in the reference: the next shift must not push bits out
+            require(res ushr 57 == 0L) { "Varint overflow" }
             res = (res shl 7) or (currByte.toLong() and 127)
             if (isEndVarInt(currByte)) {
                 return res
@@ -60,16 +61,15 @@ class MessageConsumer(
         }
     }
 
+    // Same as the reference's decodeTimestampIn: unsigned 64-bit arithmetic, where a zero delta
+    // means infinity and a sum that wraps past 2^64 saturates to it.
     internal fun decodeTimestampIn(): Long {
-        var deltaTimestamp = decodeVarInt()
-        deltaTimestamp = if (deltaTimestamp == 0L) Long.MAX_VALUE else deltaTimestamp - 1
-        if (lastTimestampIn == Long.MAX_VALUE || deltaTimestamp == Long.MAX_VALUE) {
-            lastTimestampIn = Long.MAX_VALUE
-            return Long.MAX_VALUE
-        }
-        deltaTimestamp += lastTimestampIn
-        lastTimestampIn = deltaTimestamp
-        return deltaTimestamp
+        val encoded = decodeVarInt()
+        var timestamp = if (encoded == 0L) Bound.INFINITY else encoded - 1
+        timestamp += lastTimestampIn
+        if (compareTimestamps(timestamp, lastTimestampIn) < 0) timestamp = Bound.INFINITY
+        lastTimestampIn = timestamp
+        return timestamp
     }
 
     internal fun decodeBound(): Bound {

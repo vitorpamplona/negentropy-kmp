@@ -266,7 +266,7 @@ class StorageVector : IStorage {
     ): Int {
         val ta = timestamps[a]
         val tb = timestamps[b]
-        if (ta != tb) return if (ta < tb) -1 else 1
+        if (ta != tb) return compareTimestamps(ta, tb)
 
         val oa = a * Id.SIZE
         val ob = b * Id.SIZE
@@ -288,7 +288,7 @@ class StorageVector : IStorage {
         bound: Bound,
     ): Int {
         val ts = timestamps[index]
-        if (ts != bound.timestamp) return if (ts < bound.timestamp) -1 else 1
+        if (ts != bound.timestamp) return compareTimestamps(ts, bound.timestamp)
 
         val prefix = bound.prefix.bytes
         val offset = index * Id.SIZE
@@ -305,11 +305,10 @@ class StorageVector : IStorage {
     // ---- timestamp radix sort + id tie-break ----
 
     /**
-     * Stable LSD radix sort of the item indices by timestamp. Timestamps are XORed with
-     * [Long.MIN_VALUE] so signed-Long order matches unsigned byte order (correct even for
-     * negative timestamps), and byte passes over lanes that are constant across all items
-     * are skipped, so typical timestamps (which vary in only a few low bytes) cost only a
-     * few linear passes.
+     * Stable LSD radix sort of the item indices by timestamp. Its byte passes order the keys as
+     * unsigned 64-bit integers, which is the timestamp order (see [compareTimestamps]), and
+     * byte passes over lanes that are constant across all items are skipped, so typical
+     * timestamps (which vary in only a few low bytes) cost only a few linear passes.
      */
     private fun radixSortIndicesByTimestamp(n: Int): IntArray {
         var from = IntArray(n) { it }
@@ -319,7 +318,7 @@ class StorageVector : IStorage {
         var orAll = 0L
         var andAll = -1L
         for (i in 0 until n) {
-            val key = timestamps[i] xor Long.MIN_VALUE
+            val key = timestamps[i]
             orAll = orAll or key
             andAll = andAll and key
         }
@@ -332,12 +331,12 @@ class StorageVector : IStorage {
             if ((varying ushr shift) and 0xFFL != 0L) {
                 counts.fill(0)
                 for (i in 0 until n) {
-                    val d = ((timestamps[from[i]] xor Long.MIN_VALUE) ushr shift and 0xFFL).toInt()
+                    val d = (timestamps[from[i]] ushr shift and 0xFFL).toInt()
                     counts[d + 1]++
                 }
                 for (i in 0 until RADIX) counts[i + 1] += counts[i]
                 for (i in 0 until n) {
-                    val d = ((timestamps[from[i]] xor Long.MIN_VALUE) ushr shift and 0xFFL).toInt()
+                    val d = (timestamps[from[i]] ushr shift and 0xFFL).toInt()
                     to[counts[d]++] = from[i]
                 }
                 val tmp = from

@@ -22,10 +22,34 @@ package com.vitorpamplona.negentropy.storage
 
 val BOUND_ZERO = HashedByteArray(ByteArray(0))
 
+/**
+ * Orders two timestamps as unsigned 64-bit integers, as the reference's `uint64_t` timestamps do.
+ *
+ * Timestamps are carried in a [Long], but its bits are read as unsigned: values from 2^63 up are
+ * negative [Long]s and sort after every value below 2^63, and -1 (2^64 - 1) is [Bound.INFINITY].
+ */
+internal fun compareTimestamps(
+    a: Long,
+    b: Long,
+): Int = (a xor Long.MIN_VALUE).compareTo(b xor Long.MIN_VALUE)
+
+/**
+ * A position in the sorted item order: everything below it comes before [timestamp], or at
+ * [timestamp] with an id below [prefix]. [timestamp] is an unsigned 64-bit value; see
+ * [INFINITY].
+ */
 class Bound(
     val timestamp: Long,
     val prefix: HashedByteArray = BOUND_ZERO,
 ) : Comparable<Bound> {
+    companion object {
+        /**
+         * The timestamp of the bound past every item: 2^64 - 1, the reference's `UINT64_MAX`,
+         * which is -1 as a [Long]. Encoded on the wire as a zero timestamp delta.
+         */
+        const val INFINITY: Long = -1L
+    }
+
     init {
         require(prefix.bytes.size <= Id.SIZE) { "bound prefix too long. Expected ${Id.SIZE}, found ${prefix.bytes.size}" }
     }
@@ -34,6 +58,6 @@ class Bound(
         if (timestamp == other.timestamp) {
             prefix.compareTo(other.prefix)
         } else {
-            timestamp.compareTo(other.timestamp)
+            compareTimestamps(timestamp, other.timestamp)
         }
 }

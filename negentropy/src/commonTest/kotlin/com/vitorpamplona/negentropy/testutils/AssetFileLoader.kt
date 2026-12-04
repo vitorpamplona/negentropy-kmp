@@ -33,7 +33,7 @@ fun loadFile(
         if (it.contains(",")) {
             val (timestamp, hex) = it.split(",")
 
-            timestamp.toLongOrNull()?.let {
+            timestamp.toULongOrNull()?.toLong()?.let {
                 db.insert(it, Id(hex.hexToByteArray()))
             }
         }

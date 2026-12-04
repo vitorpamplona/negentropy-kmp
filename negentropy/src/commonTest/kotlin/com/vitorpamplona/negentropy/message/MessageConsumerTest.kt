@@ -21,6 +21,7 @@
 package com.vitorpamplona.negentropy.message
 
 import com.vitorpamplona.negentropy.Negentropy
+import com.vitorpamplona.negentropy.storage.Bound
 import com.vitorpamplona.negentropy.storage.StorageVector
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,25 +77,50 @@ class MessageConsumerTest {
         }
     }
 
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun testDecodeVarIntIsUnsigned64Bit() {
+        // Varints are unsigned 64-bit, as in the reference: 2^63 and 2^64 - 1 come back as the
+        // Long with the same bits.
+        assertEquals(Long.MIN_VALUE, MessageConsumer("81808080808080808000".hexToByteArray()).decodeVarInt())
+        assertEquals(-1L, MessageConsumer("81ffffffffffffffff7f".hexToByteArray()).decodeVarInt())
+        // and encodeVarInt writes them back the same way
+        assertEquals("81808080808080808000", encodeVarInt(Long.MIN_VALUE).toHexString())
+        assertEquals("81ffffffffffffffff7f", encodeVarInt(-1L).toHexString())
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
     @Test
     fun testDecodeVarIntThrowsOnOverflow() {
-        // 2^63 encoded as a 10-byte varint exceeds signed Long.MAX_VALUE
-        val overflow =
-            byteArrayOf(
-                0x81.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x80.toByte(),
-                0x00,
-            )
+        // 2^64 needs 65 bits
         assertFailsWith<IllegalArgumentException> {
-            MessageConsumer(overflow).decodeVarInt()
+            MessageConsumer("82808080808080808000".hexToByteArray()).decodeVarInt()
         }
+        // ten 0xff continuation bytes: more than 64 bits
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(("ff".repeat(9) + "7f").hexToByteArray()).decodeVarInt()
+        }
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun testTimestampsAtAndAbove2To63() {
+        // delta 2^63 + 1 is the timestamp 2^63; then delta 1 repeats it; then 0 is infinity
+        val consumer = MessageConsumer(("81808080808080808001" + "01" + "00").hexToByteArray())
+        assertEquals(Long.MIN_VALUE, consumer.decodeTimestampIn())
+        assertEquals(Long.MIN_VALUE, consumer.decodeTimestampIn())
+        assertEquals(Bound.INFINITY, consumer.decodeTimestampIn())
+    }
+
+    @OptIn(ExperimentalStdlibApi::class)
+    @Test
+    fun testTimestampSumPast2To64SaturatesToInfinity() {
+        // 2^64 - 2, then a delta of 2 would wrap past 2^64: the reference saturates to infinity
+        val consumer = MessageConsumer(("81ffffffffffffffff7f" + "03" + "05").hexToByteArray())
+        assertEquals(-2L, consumer.decodeTimestampIn())
+        assertEquals(Bound.INFINITY, consumer.decodeTimestampIn())
+        // and stays there
+        assertEquals(Bound.INFINITY, consumer.decodeTimestampIn())
     }
 
     @Test

@@ -55,8 +55,8 @@ class MessageBuilder(
     // -----------------
 
     internal fun encodeTimestampOut(timestamp: Long): ByteArray =
-        if (timestamp == Long.MAX_VALUE) {
-            lastTimestampOut = Long.MAX_VALUE
+        if (timestamp == Bound.INFINITY) {
+            lastTimestampOut = Bound.INFINITY
             encodeVarInt(0)
         } else {
             val adjustedTimestamp = timestamp - lastTimestampOut
