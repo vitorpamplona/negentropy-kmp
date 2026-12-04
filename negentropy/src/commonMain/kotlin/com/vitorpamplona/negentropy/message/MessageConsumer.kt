@@ -37,17 +37,27 @@ class MessageConsumer(
 
     fun hasItemsToConsume() = consumer.available() > 0
 
+    companion object {
+        private const val MAX_VARINT_BYTES = 10
+        private const val MAX_VARINT_BEFORE_SHIFT = Long.MAX_VALUE ushr 7
+    }
+
     // faster to copy the function here.
     internal fun decodeVarInt(): Long {
         var res = 0L
-        var currByte: Int
+        var bytesRead = 0
 
-        do {
-            currByte = consumer.readInt()
+        while (true) {
+            val currByte = consumer.readInt()
+            require(currByte >= 0) { "Unexpected EOF while decoding varint" }
+            bytesRead++
+            require(bytesRead <= MAX_VARINT_BYTES) { "Varint too long" }
+            require(res <= MAX_VARINT_BEFORE_SHIFT) { "Varint overflow" }
             res = (res shl 7) or (currByte.toLong() and 127)
-        } while (!isEndVarInt(currByte))
-
-        return res
+            if (isEndVarInt(currByte)) {
+                return res
+            }
+        }
     }
 
     internal fun decodeTimestampIn(): Long {
@@ -64,8 +74,9 @@ class MessageConsumer(
 
     internal fun decodeBound(): Bound {
         val timestamp = decodeTimestampIn()
-        val len = decodeVarInt().toInt()
-        return Bound(timestamp, HashedByteArray(consumer.readNBytes(len)))
+        val len = decodeVarInt()
+        require(len in 0L..Id.SIZE.toLong()) { "bound prefix too long. Expected <= ${Id.SIZE}, found $len" }
+        return Bound(timestamp, HashedByteArray(consumer.readNBytes(len.toInt())))
     }
 
     fun decodeProtocolVersion(): Byte {
@@ -81,19 +92,24 @@ class MessageConsumer(
     fun nextMode(): Mode {
         val currBound = decodeBound()
         val mode = decodeVarInt()
-        return when (mode.toInt()) {
-            Mode.Skip.CODE -> {
+        return when (mode) {
+            Mode.Skip.CODE.toLong() -> {
                 Mode.Skip(currBound)
             }
 
-            Mode.Fingerprint.CODE -> {
+            Mode.Fingerprint.CODE.toLong() -> {
                 Mode.Fingerprint(currBound, Fingerprint(consumer.readNBytes(Fingerprint.SIZE)))
             }
 
-            Mode.IdList.CODE -> {
+            Mode.IdList.CODE.toLong() -> {
+                val count = decodeVarInt()
+                val maxIds = (consumer.available() / Id.SIZE).toLong()
+                require(count in 0L..maxIds) {
+                    "IdList count $count exceeds available bytes (${consumer.available()})"
+                }
                 Mode.IdList(
                     currBound,
-                    List(decodeVarInt().toInt()) { Id(consumer.readNBytes(Id.SIZE)) },
+                    List(count.toInt()) { Id(consumer.readNBytes(Id.SIZE)) },
                 )
             }
 

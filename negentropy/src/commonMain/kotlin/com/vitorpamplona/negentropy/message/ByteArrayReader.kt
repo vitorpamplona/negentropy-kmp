@@ -33,7 +33,7 @@ class ByteArrayReader(
 
     fun readNBytes(len: Int): ByteArray {
         require(len >= 0) { "len < 0" }
-        require(pos + len <= buf.size) { "len < buf.size" }
+        require(len <= buf.size - pos) { "len > available" }
 
         val result = buf.copyOfRange(pos, pos + len)
         pos += len
