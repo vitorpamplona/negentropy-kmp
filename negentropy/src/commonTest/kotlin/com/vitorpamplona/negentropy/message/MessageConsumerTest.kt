@@ -163,8 +163,36 @@ class MessageConsumerTest {
     fun testNextModeRejectsModeValueTruncatingToValidCode() {
         // Mode = 2^32 (would truncate to 0 == Mode.Skip.CODE via toInt())
         val payload = byteArrayOf(0x00, 0x00, 0x90.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x00)
-        assertFailsWith<Error> {
+        assertFailsWith<IllegalArgumentException> {
             MessageConsumer(payload).nextMode()
+        }
+    }
+
+    @Test
+    fun testNextModeRejectsUnknownMode() {
+        // A peer sending an unknown mode must get an exception a server's catch (e: Exception)
+        // handles, not a kotlin.Error that escapes it.
+        val payload = byteArrayOf(0x00, 0x00, 0x03)
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(payload).nextMode()
+        }
+    }
+
+    @Test
+    fun testNextModeRejectsTruncatedFingerprint() {
+        // Mode.Fingerprint needs 16 bytes; only 15 follow
+        val payload = byteArrayOf(0x00, 0x00, 0x01) + ByteArray(15)
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(payload).nextMode()
+        }
+    }
+
+    @Test
+    fun testDecodeBoundRejectsPrefixPastEnd() {
+        // A valid prefix length of 32 with only 10 bytes left
+        val payload = byteArrayOf(0x00, 0x20) + ByteArray(10)
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(payload).decodeBound()
         }
     }
 
