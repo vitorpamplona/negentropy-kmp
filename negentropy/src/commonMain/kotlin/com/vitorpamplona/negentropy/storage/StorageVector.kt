@@ -44,6 +44,11 @@ class StorageVector : IStorage {
     private var ids = ByteArray(INITIAL_CAPACITY * Id.SIZE)
     private var count = 0
     private var sealed = false
+
+    // Index of the first item whose timestamp is 2^63 or more, a negative Long. Timestamps sort
+    // as unsigned, so every item before it holds a non-negative Long and every item from it on a
+    // negative one, and within each part signed order is the unsigned order. Set by seal.
+    private var firstNegative = 0
     private val fingerprintCalculator = FingerprintCalculator()
 
     override fun insert(
@@ -111,6 +116,7 @@ class StorageVector : IStorage {
         }
         timestamps = sortedTimestamps
         ids = sortedIds
+        firstNegative = firstNegativeIndex(sortedTimestamps)
 
         // checks if there are no duplicates (adjacent equal items after sorting)
         for (i in 1 until n) {
@@ -206,8 +212,21 @@ class StorageVector : IStorage {
         // Binary search for the first index whose item is >= bound (the insertion point when
         // absent, the match index when present), comparing straight against the flat buffers
         // so no StorageUnit/Id is allocated per search.
-        var low = begin
-        var high = end - 1
+        //
+        // Only the part of the range whose timestamps have the bound's sign can hold that index
+        // (see firstNegative): every non-negative timestamp sorts before every negative one. So
+        // the search narrows to that part once and then compares timestamps as signed Longs,
+        // which costs no more than before timestamps were unsigned, on every platform.
+        val split = firstNegative.coerceIn(begin, end)
+        var low: Int
+        var high: Int
+        if (bound.timestamp < 0L) {
+            low = split
+            high = end - 1
+        } else {
+            low = begin
+            high = split - 1
+        }
         while (low <= high) {
             val mid = (low + high) ushr 1
             val cmp = compareItemToBound(mid, bound)
@@ -266,7 +285,7 @@ class StorageVector : IStorage {
     ): Int {
         val ta = timestamps[a]
         val tb = timestamps[b]
-        if (ta != tb) return if (ta < tb) -1 else 1
+        if (ta != tb) return compareTimestamps(ta, tb)
 
         val oa = a * Id.SIZE
         val ob = b * Id.SIZE
@@ -282,6 +301,9 @@ class StorageVector : IStorage {
      * Compares the item at [index] against [bound], matching StorageUnit/HashedByteArray
      * ordering: timestamp first, then the id bytes against the (possibly shorter) bound
      * prefix; if the prefix is a prefix of the id, the shorter prefix sorts first.
+     *
+     * Compares timestamps as signed Longs, so [index] must hold a timestamp with the same
+     * sign as the bound's, as [indexAtOrBeforeBound] ensures.
      */
     private fun compareItemToBound(
         index: Int,
@@ -302,14 +324,24 @@ class StorageVector : IStorage {
         return Id.SIZE.compareTo(prefix.size)
     }
 
+    /** The first index of [sorted], ordered unsigned, that holds a negative Long, or its size. */
+    private fun firstNegativeIndex(sorted: LongArray): Int {
+        var low = 0
+        var high = sorted.size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (sorted[mid] < 0L) high = mid else low = mid + 1
+        }
+        return low
+    }
+
     // ---- timestamp radix sort + id tie-break ----
 
     /**
-     * Stable LSD radix sort of the item indices by timestamp. Timestamps are XORed with
-     * [Long.MIN_VALUE] so signed-Long order matches unsigned byte order (correct even for
-     * negative timestamps), and byte passes over lanes that are constant across all items
-     * are skipped, so typical timestamps (which vary in only a few low bytes) cost only a
-     * few linear passes.
+     * Stable LSD radix sort of the item indices by timestamp. Its byte passes order the keys as
+     * unsigned 64-bit integers, which is the timestamp order (see [compareTimestamps]), and
+     * byte passes over lanes that are constant across all items are skipped, so typical
+     * timestamps (which vary in only a few low bytes) cost only a few linear passes.
      */
     private fun radixSortIndicesByTimestamp(n: Int): IntArray {
         var from = IntArray(n) { it }
@@ -319,7 +351,7 @@ class StorageVector : IStorage {
         var orAll = 0L
         var andAll = -1L
         for (i in 0 until n) {
-            val key = timestamps[i] xor Long.MIN_VALUE
+            val key = timestamps[i]
             orAll = orAll or key
             andAll = andAll and key
         }
@@ -332,12 +364,12 @@ class StorageVector : IStorage {
             if ((varying ushr shift) and 0xFFL != 0L) {
                 counts.fill(0)
                 for (i in 0 until n) {
-                    val d = ((timestamps[from[i]] xor Long.MIN_VALUE) ushr shift and 0xFFL).toInt()
+                    val d = (timestamps[from[i]] ushr shift and 0xFFL).toInt()
                     counts[d + 1]++
                 }
                 for (i in 0 until RADIX) counts[i + 1] += counts[i]
                 for (i in 0 until n) {
-                    val d = ((timestamps[from[i]] xor Long.MIN_VALUE) ushr shift and 0xFFL).toInt()
+                    val d = (timestamps[from[i]] ushr shift and 0xFFL).toInt()
                     to[counts[d]++] = from[i]
                 }
                 val tmp = from

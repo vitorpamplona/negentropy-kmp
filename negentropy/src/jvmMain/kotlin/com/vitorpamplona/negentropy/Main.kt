@@ -69,7 +69,8 @@ fun main() {
         when (items[0]) {
             "item" -> {
                 if (items.size != 3) throw Error("too few items")
-                val created = items[1].toLongOrNull() ?: throw Error("Invalid timestamp format")
+                // unsigned 64-bit, as the other harnesses read it
+                val created = items[1].toULongOrNull()?.toLong() ?: throw Error("Invalid timestamp format")
                 storage.insert(created, Id(items[2].trim()))
             }
 
