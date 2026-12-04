@@ -114,7 +114,7 @@ class MessageConsumer(
             }
 
             else -> {
-                throw Error("message.Mode not found")
+                throw IllegalArgumentException("unexpected mode $mode")
             }
         }
     }
