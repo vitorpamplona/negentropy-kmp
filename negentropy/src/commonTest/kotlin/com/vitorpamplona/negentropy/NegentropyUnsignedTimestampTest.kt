@@ -27,6 +27,7 @@ import com.vitorpamplona.negentropy.storage.StorageVector
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /**
  * Reconciles sets whose timestamps span the whole unsigned 64-bit range. The reference reads
@@ -78,7 +79,10 @@ class NegentropyUnsignedTimestampTest {
         val needs = mutableListOf<Id>()
 
         var msg: ByteArray? = client.initiate()
+        var rounds = 0
         while (msg != null) {
+            // a misplaced bound can keep splitting the same range forever: fail instead of hanging
+            assertTrue(++rounds <= 100, "reconciliation did not finish in 100 rounds")
             val response = server.reconcile(msg).msg!!
             val result = client.reconcile(response)
             haves.addAll(result.sendIds)

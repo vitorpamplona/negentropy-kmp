@@ -85,4 +85,29 @@ class UnsignedTimestampTest {
         }
         assertEquals(storage.size(), storage.indexAtOrBeforeBound(Bound(Bound.INFINITY), 0, storage.size()))
     }
+
+    @Test
+    fun boundSearchMatchesLinearScanInEverySubrange() {
+        // Ranges wholly below 2^63, wholly above it, crossing it, and empty; bounds between,
+        // at and past every item, with and without id prefixes.
+        val timestamps = listOf(0L, 5L, 5L, Long.MAX_VALUE, Long.MIN_VALUE, Long.MIN_VALUE, -5L, -2L)
+        val bounds =
+            (timestamps + listOf(1L, 6L, Long.MIN_VALUE + 1, -3L, Bound.INFINITY)).flatMap {
+                listOf(Bound(it), Bound(it, HashedByteArray(id(3).bytes.copyOf(4))), Bound(it, HashedByteArray(ByteArray(Id.SIZE) { -1 })))
+            }
+        for (storage in listOf(StorageVector(), PrefixSumStorageVector())) {
+            timestamps.forEachIndexed { i, ts -> storage.insert(ts, id(i)) }
+            storage.seal()
+            val items = (0 until storage.size()).map { storage.getItem(it) }
+
+            for (begin in 0..items.size) {
+                for (end in begin..items.size) {
+                    for (bound in bounds) {
+                        val expected = (begin until end).firstOrNull { Bound(items[it].timestamp, items[it].id) >= bound } ?: end
+                        assertEquals(expected, storage.indexAtOrBeforeBound(bound, begin, end), "[$begin, $end) bound ${bound.timestamp}")
+                    }
+                }
+            }
+        }
+    }
 }

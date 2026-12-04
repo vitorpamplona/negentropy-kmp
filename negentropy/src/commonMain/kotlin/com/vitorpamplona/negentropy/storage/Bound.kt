@@ -31,7 +31,20 @@ val BOUND_ZERO = HashedByteArray(ByteArray(0))
 internal fun compareTimestamps(
     a: Long,
     b: Long,
-): Int = (a xor Long.MIN_VALUE).compareTo(b xor Long.MIN_VALUE)
+): Int {
+    // Same order as (a xor Long.MIN_VALUE).compareTo(b xor Long.MIN_VALUE), without allocating on
+    // Kotlin/JS, where a Long is an object: each xor, each Long literal and each comparison of two
+    // Longs with the same sign creates one. toDouble() keeps the sign exactly and allocates nothing.
+    val aNegative = a.toDouble() < 0.0
+    val bNegative = b.toDouble() < 0.0
+    return if (aNegative == bNegative) {
+        a.compareTo(b)
+    } else if (aNegative) {
+        1
+    } else {
+        -1
+    }
+}
 
 /**
  * A position in the sorted item order: everything below it comes before [timestamp], or at
