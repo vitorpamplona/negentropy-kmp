@@ -44,6 +44,9 @@ class MessageConsumer(
 
         do {
             currByte = consumer.readInt()
+            require(currByte >= 0) { "premature end of varint" }
+            // the next shift would push bits out of the 64-bit result
+            require(res ushr 57 == 0L) { "varint too long" }
             res = (res shl 7) or (currByte.toLong() and 127)
         } while (!isEndVarInt(currByte))
 
@@ -64,8 +67,9 @@ class MessageConsumer(
 
     internal fun decodeBound(): Bound {
         val timestamp = decodeTimestampIn()
-        val len = decodeVarInt().toInt()
-        return Bound(timestamp, HashedByteArray(consumer.readNBytes(len)))
+        val len = decodeVarInt()
+        require(len <= Id.SIZE) { "bound key too long" }
+        return Bound(timestamp, HashedByteArray(consumer.readNBytes(len.toInt())))
     }
 
     fun decodeProtocolVersion(): Byte {
@@ -81,24 +85,28 @@ class MessageConsumer(
     fun nextMode(): Mode {
         val currBound = decodeBound()
         val mode = decodeVarInt()
-        return when (mode.toInt()) {
-            Mode.Skip.CODE -> {
+        // compared as Long: truncating to Int would read a huge mode as a valid one
+        return when (mode) {
+            Mode.Skip.CODE.toLong() -> {
                 Mode.Skip(currBound)
             }
 
-            Mode.Fingerprint.CODE -> {
+            Mode.Fingerprint.CODE.toLong() -> {
                 Mode.Fingerprint(currBound, Fingerprint(consumer.readNBytes(Fingerprint.SIZE)))
             }
 
-            Mode.IdList.CODE -> {
+            Mode.IdList.CODE.toLong() -> {
+                val numIds = decodeVarInt()
+                // checked before allocating the list, so a large count in a short message cannot exhaust memory
+                require(numIds <= consumer.available() / Id.SIZE) { "premature end of id list" }
                 Mode.IdList(
                     currBound,
-                    List(decodeVarInt().toInt()) { Id(consumer.readNBytes(Id.SIZE)) },
+                    List(numIds.toInt()) { Id(consumer.readNBytes(Id.SIZE)) },
                 )
             }
 
             else -> {
-                throw Error("message.Mode not found")
+                throw IllegalArgumentException("unexpected mode $mode")
             }
         }
     }
