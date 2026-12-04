@@ -78,7 +78,7 @@ class InstructionParser {
 
             "item" -> {
                 if (items.size != 3) throw Error("too few items")
-                val created = items[1].toLongOrNull() ?: throw Error("Invalid timestamp format")
+                val created = items[1].toULongOrNull()?.toLong() ?: throw Error("Invalid timestamp format")
                 val id = items[2].trim()
                 Command.Item(command, created, Id(id))
             }

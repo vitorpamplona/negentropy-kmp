@@ -46,6 +46,11 @@ Add all the items in your collection with `insert(timestamp, hash)` and call `se
 *  `timestamp` should be a unix timestamp
 *  `id` should be a byte array of the event id
 
+Timestamps are unsigned 64-bit, as in the other Negentropy implementations: a `Long` holds the
+bits, so a value from 2^63 up is a negative `Long` and sorts after every smaller timestamp.
+`-1` (2^64 - 1, `Bound.INFINITY`) is the bound past every item, so don't use it as an item's
+timestamp.
+
 ### Faster fingerprints
 
 Reconciliation repeatedly asks the storage for the fingerprint of a range of
