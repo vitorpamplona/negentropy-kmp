@@ -20,8 +20,11 @@
  */
 package com.vitorpamplona.negentropy.message
 
+import com.vitorpamplona.negentropy.Negentropy
+import com.vitorpamplona.negentropy.storage.StorageVector
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class MessageConsumerTest {
     @OptIn(ExperimentalStdlibApi::class)
@@ -43,5 +46,134 @@ class MessageConsumerTest {
 
         assertEquals(1678011277, bound.timestamp)
         assertEquals("eb6b05c2e3b008592ac666594d78ed83e7b9ab30f825b9b08878128f7500008c", bound.prefix.toHexString())
+    }
+
+    @Test
+    fun testDecodeVarIntMaxLong() {
+        val encoded = encodeVarInt(Long.MAX_VALUE)
+        assertEquals(Long.MAX_VALUE, MessageConsumer(encoded).decodeVarInt())
+    }
+
+    @Test
+    fun testDecodeVarIntThrowsOnEmptyBuffer() {
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(byteArrayOf()).decodeVarInt()
+        }
+    }
+
+    @Test
+    fun testDecodeVarIntThrowsOnTruncatedContinuationByte() {
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(byteArrayOf(0x80.toByte())).decodeVarInt()
+        }
+    }
+
+    @Test
+    fun testDecodeVarIntThrowsOnOverlongZeroPaddedVarInt() {
+        val overlong = ByteArray(11) { if (it < 10) 0x80.toByte() else 0x00 }
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(overlong).decodeVarInt()
+        }
+    }
+
+    @Test
+    fun testDecodeVarIntThrowsOnOverflow() {
+        // 2^63 encoded as a 10-byte varint exceeds signed Long.MAX_VALUE
+        val overflow =
+            byteArrayOf(
+                0x81.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x80.toByte(),
+                0x00,
+            )
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(overflow).decodeVarInt()
+        }
+    }
+
+    @Test
+    fun testReconcileRejectsTruncatedMessagesWithoutHanging() {
+        val negentropy = Negentropy(StorageVector().apply { seal() })
+
+        // EOF before bound prefix length
+        assertFailsWith<IllegalArgumentException> {
+            negentropy.reconcile(byteArrayOf(0x61, 0x00))
+        }
+
+        // EOF mid-varint
+        assertFailsWith<IllegalArgumentException> {
+            negentropy.reconcile(byteArrayOf(0x61, 0x80.toByte()))
+        }
+
+        // EOF before mode varint
+        assertFailsWith<IllegalArgumentException> {
+            negentropy.reconcile(byteArrayOf(0x61, 0x00, 0x00))
+        }
+
+        // EOF before IdList count varint
+        assertFailsWith<IllegalArgumentException> {
+            negentropy.reconcile(byteArrayOf(0x61, 0x00, 0x00, 0x02))
+        }
+    }
+
+    @Test
+    fun testReconcileRejectsOversizedIdListCountWithoutOom() {
+        val negentropy = Negentropy(StorageVector().apply { seal() })
+        val payload =
+            byteArrayOf(
+                0x61,
+                0x00,
+                0x00,
+                0x02,
+                // Int.MAX_VALUE = 2,147,483,647
+                0x87.toByte(),
+                0xff.toByte(),
+                0xff.toByte(),
+                0xff.toByte(),
+                0x7f,
+            )
+
+        assertFailsWith<IllegalArgumentException> {
+            negentropy.reconcile(payload)
+        }
+    }
+
+    @Test
+    fun testDecodeBoundRejectsPrefixLengthAboveIdSizeAndIntTruncation() {
+        // Prefix length = 33 (> Id.SIZE = 32)
+        val tooLong = byteArrayOf(0x00, 0x21) + ByteArray(33)
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(tooLong).decodeBound()
+        }
+
+        // Prefix length = 2^32 (would truncate to 0 via toInt())
+        val truncatedToZero = byteArrayOf(0x00, 0x90.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x00)
+        assertFailsWith<IllegalArgumentException> {
+            MessageConsumer(truncatedToZero).decodeBound()
+        }
+    }
+
+    @Test
+    fun testNextModeRejectsModeValueTruncatingToValidCode() {
+        // Mode = 2^32 (would truncate to 0 == Mode.Skip.CODE via toInt())
+        val payload = byteArrayOf(0x00, 0x00, 0x90.toByte(), 0x80.toByte(), 0x80.toByte(), 0x80.toByte(), 0x00)
+        assertFailsWith<Error> {
+            MessageConsumer(payload).nextMode()
+        }
+    }
+
+    @Test
+    fun testByteArrayReaderRejectsIntOverflowLength() {
+        val reader = ByteArrayReader(byteArrayOf(0x01, 0x02))
+        assertEquals(0x01, reader.readInt())
+        assertFailsWith<IllegalArgumentException> {
+            reader.readNBytes(Int.MAX_VALUE)
+        }
     }
 }
