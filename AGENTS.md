@@ -60,6 +60,8 @@ library.
   runs `spotlessApply`.
 - After a Kotlin upgrade, run `./gradlew kotlinUpgradeYarnLock kotlinWasmUpgradeYarnLock` and
   commit `kotlin-js-store/`, or the JS and Wasm tests fail at `kotlinStoreYarnLock`.
+- Compiler warnings are errors in every Kotlin compilation (`warningsAsErrors`, on by default and
+  forced on by the pre-push hook); pass `-PwarningsAsErrors=false` to opt out locally while iterating.
 - Before pushing: `./gradlew spotlessApply`, then
   `./gradlew spotlessCheck :negentropy:jvmTest :negentropy:testAndroidHostTest :negentropy:linuxX64Test :negentropy:jsNodeTest :negentropy:wasmJsNodeTest :negentropy:compileAppleMainKotlinMetadata`
   (the pre-push hook runs these; `./gradlew installGitHook` installs it). The Wasm tests need
