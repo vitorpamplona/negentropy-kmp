@@ -17,7 +17,7 @@ allprojects {
         kotlin {
             target ("src/**/*.kt")
 
-            ktlint()
+            ktlint("1.8.0")
             licenseHeaderFile(
                 rootProject.file("spotless/copyright.kt"),
                 "@file:|package|import|class|object|sealed|open|interface|abstract "

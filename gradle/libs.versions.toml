@@ -5,7 +5,7 @@ android-minSdk = "24"
 android-compileSdk = "37"
 mavenPublish = "0.37.0"
 magpie = "0.2.3"
-spotless = "8.10.4"
+spotless = "8.12.0"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
