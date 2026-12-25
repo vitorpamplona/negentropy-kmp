@@ -40,14 +40,14 @@ fun <T> benchmark(
     desc: String,
     func: () -> T,
 ): T {
-    func()
+    val _ = func()
 
     val (value, elapsed) =
         measureTimedValue {
-            func()
-            func()
-            func()
-            func()
+            val _ = func()
+            val _ = func()
+            val _ = func()
+            val _ = func()
             func()
         }
 
